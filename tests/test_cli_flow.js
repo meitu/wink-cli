@@ -276,7 +276,7 @@ async function capture(fn) {
       mode = rechargeMode; events = []; rechargeSubmits = balanceCalls = 0;
       let clock = 0;
       const opened = [], waits = [], beforeSubmits = submits.length;
-      const charged = await capture(() => main(args(photo), { ...services, tracking: { ...services.tracking, enabled: true }, recharge: {
+      const charged = await capture(() => main(args(photo), { ...services, tracking: { ...services.tracking, enabled: true, channel: "codex" }, recharge: {
         now: () => clock,
         sleep: async ms => { assert.strictEqual(ms, 5000); waits.push(ms); clock += ms; },
         openBrowser: url => { assert.strictEqual(balanceCalls, 1); opened.push(url); events.push("open-payment"); },
@@ -301,7 +301,8 @@ async function capture(fn) {
         assert.strictEqual(opened.length, 1);
         const entry = new URL(opened[0]);
         assert.strictEqual(entry.origin, "https://wink.cn");
-        assert.strictEqual(entry.searchParams.get("source"), "workbuddy");
+        assert.strictEqual(entry.searchParams.get("channel"), "cli_codex");
+        assert.strictEqual(entry.searchParams.has("source"), false);
         assert.strictEqual(entry.searchParams.get("trigger_task_id"), tracked.find(e => e.event === "credit_insufficient").task_id);
         assert.deepStrictEqual(events.slice(0, 8), ["config", "upload", "submit", "balance", "open-payment", "balance", "balance", "submit"]);
         assert.strictEqual(balanceCalls, 3);

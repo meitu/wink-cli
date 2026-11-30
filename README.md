@@ -261,9 +261,9 @@ npm pack
 兼容旧配置：`wink-connector` 暂时保留为管理命令的兼容入口，复用相同实现与凭据；新配置统一使用 `wink-cli`。
 
 
-## WorkBuddy 云处理埋点
+## CLI 埋点
 
-WorkBuddy 来源的所有云处理功能、登录和首次成功命令通过当前环境的 `POST /event/report` 上报，表单包含客户端公共参数和 JSON 字符串 `events`；不会请求文档中的 Mock 地址。来源由 `--channel-id workbuddy`、`WINK_TASK_CHANNEL_ID` 或宿主检测确定，其他来源不启用。`WINK_TELEMETRY=0` 关闭上报。
+所有渠道默认上报云处理、登录和首次成功命令的埋点，通过当前环境的 `POST /event/report` 发送客户端公共参数和 JSON 字符串 `events`。渠道按 `--channel-id`、`WINK_TASK_CHANNEL_ID`、宿主检测的顺序确定，无法识别宿主时使用 `cli`。`WINK_TELEMETRY=0` 关闭上报。
 
 - `cli_first_run`：首次成功执行受支持的 CLI 命令后上报。设备标识统一使用 `gid`（复用任务设备编号 `gnum`）；成功回执后按 API 环境去重，并发通过锁互斥，失败下次成功运行重试。帮助/版本命令也算成功运行；只读 `status/doctor/skill` 和退出登录不触发。
 - `auth_start`：实际进入浏览器授权流程时上报一次（自动登录和显式 login/auth 均支持），使用缓存凭据不触发。
@@ -273,7 +273,7 @@ WorkBuddy 来源的所有云处理功能、登录和首次成功命令通过当�
 - `cloud_upload_start` / `cloud_upload_success` / `cloud_upload_fail`：文件通过本地校验后，在实际上传前、上传成功、上传异常时分别上报。每个文件生成 UUID `task_id`；开始事件记录 `media_type`（1 图片、2 视频）、`duration`（毫秒，图片为 0，未知为 null）、`file_size`（字节）和 `file_path`（实际本地路径，按事件表要求）。本地校验跳过的文件不会产生上传事件。
 - `cloud_submit_start` / `cloud_submit_success` / `cloud_submit_fail`：每次调用投递接口前及收到结果后上报；成功需接口接受且返回有效任务号。美豆不足、HTTP 异常及无效响应均算本次投递失败。充值重试会再次产生投递事件，沿用本地 `task_id` 和 `group_id`。
 - `cloud_process_success` / `cloud_process_fail`：投递成功后，查询得到可交付结果或处理链路失败（含查询异常、超时）时上报；`msg_id` 使用服务端任务号，`task_id` 仍是 CLI 本地 UUID。上传或投递失败不会额外上报处理失败。
-- `credit_insufficient`：每次提交明确返回美豆不足时上报，携带同一文件的本地 `task_id` 和 `group_id`；成功查询余额则携带实际余额，所需金额仅用响应 `data.required_credit`。充值入口的 `trigger_task_id` 使用此本地任务 ID，当前充值页渠道参数仍为 `source=workbuddy`。
+- `credit_insufficient`：每次提交明确返回美豆不足时上报，携带同一文件的本地 `task_id` 和 `group_id`；成功查询余额则携带实际余额，所需金额仅用响应 `data.required_credit`。充值入口的 `trigger_task_id` 使用此本地任务 ID。充值页的 `channel` 给实际渠道加上 `cli_` 前缀，`cli` 和已有 `cli_` 前缀的值直接使用。
 
 事件名称使用 `event_id` 字段（不再发送 `event`）。每个事件的自定义参数统一放在 `params` 对象中（无自定义参数时为 `{}`），公共字段仍在事件外层。`cloud_upload_fail` 和 `cloud_submit_fail` 的 `params` 包含 `error_code`、`error_message`；优先使用服务端错误码，其次网络错误码/HTTP 状态，未知为 null。错误消息进行基础脱敏。投递响应成功但缺少任务号使用 `INVALID_TASK_ID`。
 
@@ -281,7 +281,7 @@ WorkBuddy 来源的所有云处理功能、登录和首次成功命令通过当�
 
 `--tracking-prompt` 显式接收本次用户要求，只随批次开始上报；基础脱敏链接、本地路径、邮箱、手机号、证件号和常见凭据后限制 2000 字符，缺少时 null。禁止传入素材内容或整段聊天历史。
 
-所有事件带 `app_version`、`cli_version`、`expert_id`、`source_name`、`source_type`。来源参数分别由 `--expert-id`、`--source-name`、`--source-type` 传入，优先于对应的 `WINK_EXPERT_ID`、`WINK_SOURCE_NAME`、`WINK_SOURCE_TYPE`。`expert_id` 为原始包 ID，不添加类型前缀（CLI 兼容去除旧 `expert_` / `skill_` 前缀）；`source_name` 为入口专家或 Skill 的完整中文展示名称；`source_type` 固定为小写 `expert` 或 `skill`。内嵌与下级 Skill 整组沿用入口来源，缺省字段为 null。`app_version` 与 `cli_version` 均取当前运行 CLI 的 `package.json` 版本。设备和用户标识统一使用 `gid`、`uid`，不再上报 `installation_id`、`user_id`、`timestamp` 和 `source`。同时携带接口公共字段：`gid` 复用投递设备编号 `gnum`（十进制字符串，避免 int64 精度丢失），`uid` 取登录响应 `data.user_info.uid` 或对应本地身份缓存（兼容旧 `data.user_id`，未知为 null），`channel` 为来源渠道（当前为 `workbuddy`），`time` 为 Unix 毫秒时间戳。`model` 统一取运行环境的 CPU 型号（`os.cpus()[0].model`，例如 `Apple M4`），获取不到时为 null；不受 `--client-model` 或 `WINK_TASK_CLIENT_MODEL` 覆盖。`carrier`、`network` 目前没有可靠的自动采集来源，默认 null；宿主可通过 `WINK_TELEMETRY_CARRIER`、`WINK_TELEMETRY_NETWORK` 提供实际值，不能将示例值当作真实网络信息。`purchase_success` 和 `purchase_failed` 由支付页或服务端支付结果回调提供；CLI 仅能查询余额，余额增加不等于支付成功，等待充值超时也不等于支付失败，因此不在 CLI 中伪造支付结果事件。尚需联调确认用户 ID 字段、拒绝投递时的所需金额、支付页归因参数消费方式，以及文档 5.2 的最终字段规范。
+所有事件带 `app_version`、`cli_version`、`expert_id`、`source_name`、`source_type`。来源参数分别由 `--expert-id`、`--source-name`、`--source-type` 传入，优先于对应的 `WINK_EXPERT_ID`、`WINK_SOURCE_NAME`、`WINK_SOURCE_TYPE`。`expert_id` 为原始包 ID，不添加类型前缀（CLI 兼容去除旧 `expert_` / `skill_` 前缀）；`source_name` 为入口专家或 Skill 的完整中文展示名称；`source_type` 固定为小写 `expert` 或 `skill`。内嵌与下级 Skill 整组沿用入口来源，缺省字段为 null。`app_version` 与 `cli_version` 均取当前运行 CLI 的 `package.json` 版本。设备和用户标识统一使用 `gid`、`uid`，不再上报 `installation_id`、`user_id`、`timestamp` 和 `source`。同时携带接口公共字段：`gid` 复用投递设备编号 `gnum`（十进制字符串，避免 int64 精度丢失），`uid` 取登录响应 `data.user_info.uid` 或对应本地身份缓存（兼容旧 `data.user_id`，未知为 null），`channel` 为实际来源渠道，`time` 为 Unix 毫秒时间戳。`model` 统一取运行环境的 CPU 型号（`os.cpus()[0].model`，例如 `Apple M4`），获取不到时为 null；不受 `--client-model` 或 `WINK_TASK_CLIENT_MODEL` 覆盖。`carrier`、`network` 目前没有可靠的自动采集来源，默认 null；宿主可通过 `WINK_TELEMETRY_CARRIER`、`WINK_TELEMETRY_NETWORK` 提供实际值，不能将示例值当作真实网络信息。`purchase_success` 和 `purchase_failed` 由支付页或服务端支付结果回调提供；CLI 仅能查询余额，余额增加不等于支付成功，等待充值超时也不等于支付失败，因此不在 CLI 中伪造支付结果事件。尚需联调确认用户 ID 字段、拒绝投递时的所需金额、支付页归因参数消费方式，以及文档 5.2 的最终字段规范。
 
 系统字段采集：`os_type` 支持 `macOS` / `Windows` / `Linux` / `Android` / `iOS` / `HarmonyOS`（其他平台保留 Node.js 平台名）。Android/鸿蒙使用运行平台或已有移动端环境信号识别，鸿蒙信号优先于 Android；iOS 使用运行平台、`IOS_MODEL` 或 iPhone/iPad/iPod 模拟器型号识别，不使用编译部署目标推断运行版本。仅手机品牌不能判断是否运行鸿蒙。
 

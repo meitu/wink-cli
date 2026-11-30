@@ -91,7 +91,7 @@ async function cmdLogin(argv, services = {}) {
   }
   const client = new WinkClient({ baseUrl });
   let tracking = services.tracking;
-  try { tracking ||= require("./tracking").createTracking({ client }); } catch (_) {}
+  try { tracking ||= require("./tracking").createTracking({ client, source: channelId }); } catch (_) {}
   try { tracking?.emit("auth_start"); } catch (_) {}
   // 地区查询总计最多 5 秒，失败时沿用国内授权入口。
   const authDomain = await resolveAuthDomain(baseUrl, { onWarning: message => process.stderr.write(`${message}\n`) });

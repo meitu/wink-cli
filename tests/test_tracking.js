@@ -145,8 +145,22 @@ const { createRechargeHandler } = require("../src/beans");
     assert.strictEqual(packets[3].events[0].uid, null, "uid must not reuse another account's identity");
     assert.strictEqual(packets[3].events[0].params.required_credit, null);
     assert.strictEqual(packets[0].events[0].gid, packets[3].events[0].gid);
-    assert.strictEqual(createTracking({ ...opts, source: "cursor" }).enabled, false);
-    assert.strictEqual(createTracking({ ...opts, env: { WINK_TELEMETRY: "0" } }).enabled, false);
+    const defaultPackets = [];
+    for (const [env, expectedChannel] of [
+      [{}, "cli"],
+      [{ CURSOR_AGENT: "1" }, "cursor"],
+      [{ CLAUDECODE: "1" }, "claude"],
+      [{ CODEX_SHELL: "1" }, "codex"],
+      [{ WINK_TASK_CHANNEL_ID: "doubao" }, "doubao"],
+    ]) {
+      const tracker = createTracking({ ...opts, source: undefined, env, send: packet => defaultPackets.push(packet) });
+      assert.strictEqual(tracker.enabled, true);
+      assert.strictEqual(tracker.channel, expectedChannel);
+      tracker.emit("auth_start");
+      assert.strictEqual(defaultPackets.at(-1).events[0].channel, expectedChannel);
+      assert.strictEqual(defaultPackets.at(-1).options.channelId, expectedChannel);
+    }
+    assert.strictEqual(createTracking({ ...opts, source: "cursor", env: { WINK_TELEMETRY: "0" } }).enabled, false);
     assert.doesNotThrow(() => createTracking({ ...opts, send() { throw Error("offline"); } }).emit("auth_success"));
     tracker.firstRun();
     tracker.emit("credit_insufficient", { installation_id: "must-not-leak", user_id: "must-not-leak" });
@@ -239,21 +253,25 @@ const { createRechargeHandler } = require("../src/beans");
     await reportPacket(retry);
     assert.ok(fs.existsSync(retry.firstRunMarker));
 
-    let count = 0, payment;
-    const recharge = createRechargeHandler({ env: "release", attribution: { source: "workbuddy" },
-      client: { remainAmountInfo: async () => ({ code: 0, data: { total_amount: ++count } }) },
-      openBrowser: url => { payment = new URL(url); }, report() {}, sleep: async () => {} });
-    await recharge({ data: { task_id: "task&42" } });
-    assert.strictEqual(payment.searchParams.get("source"), "workbuddy");
-    assert.strictEqual(payment.searchParams.get("trigger_task_id"), "task&42");
+    for (const [channel, expectedChannel] of [["workbuddy", "cli_workbuddy"], ["cli", "cli"], ["cli_codex", "cli_codex"]]) {
+      let count = 0, payment;
+      const recharge = createRechargeHandler({ env: "release", attribution: { channel },
+        client: { remainAmountInfo: async () => ({ code: 0, data: { total_amount: ++count } }) },
+        openBrowser: url => { payment = new URL(url); }, report() {}, sleep: async () => {} });
+      await recharge({ data: { task_id: "task&42" } });
+      assert.strictEqual(payment.searchParams.get("channel"), expectedChannel);
+      assert.strictEqual(payment.searchParams.has("source"), false);
+      assert.strictEqual(payment.searchParams.get("trigger_task_id"), "task&42");
+    }
 
     // Exercise CLI flag parsing through the detached HTTP report worker.
     const beforeCli = requests.length;
     const cliChild = spawn(process.execPath, ["src/cli.js", "denoise", "--help", "--expert-id", "wink-quality-restoration",
       "--source-name", "画质修复专家", "--source-type", "expert",
-      "--channel-id", "workbuddy", "--base-url", baseUrl], {
+      "--channel-id", "cursor", "--base-url", baseUrl], {
       cwd: path.join(__dirname, ".."), stdio: "ignore",
-      env: { ...process.env, HOME: path.join(root, "cli-home"), WINK_TELEMETRY: "1", WINK_EXPERT_ID: "other-expert" },
+      env: { ...process.env, HOME: path.join(root, "cli-home"), WINK_TELEMETRY: undefined,
+        WINK_TASK_CHANNEL_ID: "workbuddy", WINK_EXPERT_ID: "other-expert" },
     });
     assert.strictEqual(await new Promise((resolve, reject) => {
       cliChild.on("error", reject); cliChild.on("exit", resolve);
@@ -263,7 +281,10 @@ const { createRechargeHandler } = require("../src/beans");
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.strictEqual(requests.length, beforeCli + 1);
-    const cliEvents = JSON.parse(new URLSearchParams(requests[beforeCli].body).get("events"));
+    const cliReport = new URLSearchParams(requests[beforeCli].body);
+    const cliEvents = JSON.parse(cliReport.get("events"));
+    assert.strictEqual(cliReport.get("client_channel_id"), "cursor");
+    assert.strictEqual(cliEvents[0].channel, "cursor");
     assert.strictEqual(cliEvents[0].expert_id, "wink-quality-restoration");
     assert.strictEqual(cliEvents[0].source_name, "画质修复专家");
     assert.strictEqual(cliEvents[0].source_type, "expert");

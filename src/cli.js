@@ -157,7 +157,7 @@ function toolHelp(command) {
     "  --expert-id <id>             入口原始 ID（不加类型前缀）；优先于 WINK_EXPERT_ID",
     "  --source-name <name>         来源完整中文展示名称；优先于 WINK_SOURCE_NAME",
     "  --source-type <type>         expert 或 skill；优先于 WINK_SOURCE_TYPE",
-    "  --tracking-prompt <text>      WorkBuddy 云处理埋点提示词（可选，基础脱敏后上报）",
+    "  --tracking-prompt <text>      云处理埋点提示词（可选，基础脱敏后上报）",
     "  --client-model <name>        机型 client_model；默认自动采集（如 Apple M4 / Windows CPU / 安卓机型名）",
     "  -h, --help                   显示本帮助",
     "",
@@ -648,7 +648,7 @@ async function runCloudTool(command, flags, services = {}, environment = resolve
       const waitForRecharge = createRechargeHandler({
         client: authed,
         env,
-        attribution: services.tracking?.enabled ? { source: "workbuddy", taskId: localTaskId } : undefined,
+        attribution: services.tracking?.enabled ? { channel: services.tracking.channel, taskId: localTaskId } : undefined,
         onInsufficient: (rejection, balance) => {
           const rejected = dataObject(rejection);
           trackTask("credit_insufficient", {

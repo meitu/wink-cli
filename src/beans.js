@@ -41,7 +41,9 @@ function createRechargeHandler({ client, env, openBrowser, report, attribution, 
     if (!url) throw new Error("美豆不足：自定义接口未配置充值环境，请充值后重新运行");
     if (attribution && !opened) {
       const entry = new URL(PAYMENT_URLS[env]);
-      entry.searchParams.set("source", attribution.source);
+      const { channel } = attribution;
+      const paymentChannel = channel === "cli" || channel.startsWith("cli_") ? channel : `cli_${channel}`;
+      entry.searchParams.set("channel", paymentChannel);
       const taskId = attribution.taskId || rejection?.data?.task_id || rejection?.data?.msg_id;
       if (taskId) entry.searchParams.set("trigger_task_id", String(taskId));
       url = entry.toString();

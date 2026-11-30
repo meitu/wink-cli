@@ -112,7 +112,7 @@ const { resolveSourceContext } = require("./source_context");
 const NOOP = Object.freeze({ emit() {}, firstRun() {}, bind() {}, authSuccess() {}, enabled: false });
 function createTracking({ client, source, expertId, sourceName, sourceType, env = process.env, homeDir = os.homedir(), send = dispatch } = {}) {
   source = source || env.WINK_TASK_CHANNEL_ID || detectAgentChannelId(env, [process.execPath, process.argv[1]]);
-  if (source !== "workbuddy" || env.WINK_TELEMETRY === "0" || !client) return NOOP;
+  if (env.WINK_TELEMETRY === "0" || !client) return NOOP;
   try {
     const dir = path.join(homeDir, ".wink-mcp-server", "tracking");
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -151,7 +151,7 @@ function createTracking({ client, source, expertId, sourceName, sourceType, env 
     }
     bind(client);
     return {
-      enabled: true, emit, bind,
+      enabled: true, channel: source, emit, bind,
       authSuccess(next, data = {}) {
         try {
           bind(next);

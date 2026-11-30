@@ -10,10 +10,17 @@ const { openBrowser } = require("../src/open_browser");
 // Exercise the real login loop without launching a browser, making HTTP calls,
 // writing credentials, or waiting five minutes.
 async function login({ platform = "darwin", autoOpen = true, failOpen = false, timeout = false,
-  channelArgs = [], expectedChannel } = {}) {
+  channelArgs = [], expectedChannel, legacy = false } = {}) {
   const code = "abcdefghijklmnopqrstuvwx01234567";
   const url = `https://wink.cn/init/auth?once_code=${code}&client_id=1189857724`;
   const events = [], writes = [], queries = [], launches = [];
+  const trackingEvents = [];
+  let trackingSource;
+  const tracking = {
+    emit: (event, fields) => trackingEvents.push({ event, fields }),
+    authSuccess: () => trackingEvents.push({ event: "auth_success" }),
+    firstRun: () => trackingEvents.push({ event: "cli_first_run" }),
+  };
   let now = 0, stdout = "", stderr = "";
   const context = {
     module: { exports: {} },
@@ -54,6 +61,7 @@ async function login({ platform = "darwin", autoOpen = true, failOpen = false, t
         ENVIRONMENTS: { release: "https://cliapi-winkcut.meitu.com" }, DEFAULT_ENV: "release",
       };
       if (name === "./connector_skill") return { cmdSkill() {} };
+      if (name === "./tracking") return { createTracking({ source }) { trackingSource = source; return tracking; } };
       if (name === "../package.json") return { version: "1.13.1" };
       if (name === "./open_browser") return {
         openBrowser(link) {
@@ -74,12 +82,11 @@ async function login({ platform = "darwin", autoOpen = true, failOpen = false, t
     },
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/management_commands.js"), "utf8"), context);
-  const trackingEvents = [];
-  const result = await context.module.exports.cmdLogin([...(autoOpen ? ["--open-browser"] : []), ...channelArgs], { tracking: {
-    emit: (event, fields) => trackingEvents.push({ event, fields }),
-    authSuccess: () => trackingEvents.push({ event: "auth_success" }),
-  } });
-  assert.deepStrictEqual(trackingEvents.map(e => e.event), ["auth_start", timeout ? "auth_failed" : "auth_success"]);
+  const result = await context.module.exports.cmdLogin([...(autoOpen ? ["--open-browser"] : []), ...channelArgs], legacy ? {} : { tracking });
+  const expectedTrackingEvents = ["auth_start", timeout ? "auth_failed" : "auth_success"];
+  if (legacy && !timeout) expectedTrackingEvents.push("cli_first_run");
+  assert.deepStrictEqual(trackingEvents.map(e => e.event), expectedTrackingEvents);
+  if (legacy) assert.strictEqual(trackingSource, expectedChannel);
   if (timeout) assert.strictEqual(trackingEvents[1].fields.error_code, -1);
   assert.strictEqual(events.filter(event => event === "auth-url").length, 1);
   assert.ok(queries.every(value => value === code), "keep polling the same authorization code");
@@ -105,6 +112,6 @@ async function login({ platform = "darwin", autoOpen = true, failOpen = false, t
   await login({ failOpen: true });
   await login({ timeout: true });
   await login({ channelArgs: ["--channel-id", "workbuddy"], expectedChannel: "workbuddy" });
-  await login({ channelArgs: ["--channel-id=codex"], expectedChannel: "codex" });
+  await login({ channelArgs: ["--channel-id=codex"], expectedChannel: "codex", legacy: true });
   console.log("connector login: non-TTY browser opening, panel compatibility, same-code polling, fallback and timeout passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });
